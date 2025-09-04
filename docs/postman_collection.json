@@ -32,8 +32,7 @@
         "url": {"raw": "{{baseUrl}}/api/tasks", "host": ["{{baseUrl}}"], "path": ["api", "tasks"]}
       }
     }
-    // Add more endpoints as needed
-  ],
+   ],
   "variable": [
     {"key": "baseUrl", "value": "http://localhost:8080"},
     {"key": "jwt", "value": ""}

@@ -1,22 +1,28 @@
 package com.example.taskmanagement.entity;
 
+import com.example.taskmanagement.entity.common.BaseEntity;
+import com.example.taskmanagement.entity.enums.ProjectStatus;
 import jakarta.persistence.*;
 import lombok.*;
+
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * Project entity representing a project in the system.
+ */
 @Entity
 @Table(name = "projects")
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Project {
-    @Id
-    @GeneratedValue
-    private UUID id;
-
+@EqualsAndHashCode(callSuper = true)
+@ToString(callSuper = true)
+public class Project extends BaseEntity {
+    
     @Column(nullable = false, unique = true)
     private String name;
 
@@ -24,19 +30,22 @@ public class Project {
     private String description;
 
     @Enumerated(EnumType.STRING)
-    private Status status;
+    private ProjectStatus status;
 
+    @Column(name = "start_date")
     private Instant startDate;
+
+    @Column(name = "end_date")
     private Instant endDate;
 
     @Column(nullable = false)
     private UUID owner;
 
     @ElementCollection
+    @CollectionTable(
+        name = "project_team_members",
+        joinColumns = @JoinColumn(name = "project_id")
+    )
+    @Column(name = "user_id")
     private Set<UUID> team;
-
-    private Instant createdAt;
-    private Instant updatedAt;
-
-    public enum Status { PLANNED, ACTIVE, COMPLETED, ON_HOLD, CANCELLED }
 }

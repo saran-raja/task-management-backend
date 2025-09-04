@@ -1,8 +1,8 @@
 package com.example.taskmanagement.entity;
 
+import com.example.taskmanagement.entity.common.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
-import java.time.Instant;
 import java.util.UUID;
 
 @Entity
@@ -11,11 +11,9 @@ import java.util.UUID;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class TaskComment {
-    @Id
-    @GeneratedValue
-    private UUID id;
-
+@EqualsAndHashCode(callSuper = true)
+@ToString(callSuper = true)
+public class TaskComment extends BaseEntity {
     @Column(nullable = false)
     private UUID taskId;
 
@@ -24,7 +22,4 @@ public class TaskComment {
 
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
-
-    private Instant createdAt;
-    private Instant updatedAt;
 }

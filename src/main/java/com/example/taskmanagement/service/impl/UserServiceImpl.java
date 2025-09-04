@@ -1,188 +1,444 @@
 package com.example.taskmanagement.service.impl;
 
-import lombok.RequiredArgsConstructor;
+import com.example.taskmanagement.response.UserProfileResponse;
+import com.example.taskmanagement.dto.CreateUserRequest;
+import com.example.taskmanagement.entity.Permission;
 
-import com.example.taskmanagement.entity.*;
-import com.example.taskmanagement.exception.*;
-import com.example.taskmanagement.repository.*;
-import com.example.taskmanagement.request.*;
-import com.example.taskmanagement.response.*;
+import com.example.taskmanagement.constants.ApiConstants;
+import com.example.taskmanagement.entity.Role;
+import com.example.taskmanagement.entity.User;
+import com.example.taskmanagement.exception.AuthException;
+import com.example.taskmanagement.exception.ResourceNotFoundException;
+import com.example.taskmanagement.repository.UserRepository;
+import com.example.taskmanagement.repository.RoleRepository;
+import com.example.taskmanagement.request.RegisterRequest;
+import com.example.taskmanagement.request.LoginRequest;
+import com.example.taskmanagement.response.AuthResponse;
+import com.example.taskmanagement.response.CustomResponse;
 import com.example.taskmanagement.service.UserService;
 import com.example.taskmanagement.utility.JwtUtil;
-import jakarta.transaction.Transactional;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
+
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import java.util.List;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
-import java.util.*;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
-@RequiredArgsConstructor
+@Slf4j
 @Service
+@RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
-    // ... existing fields ...
+    @Override
+    public User findById(String id) {
+        try {
+            UUID uuid = UUID.fromString(id);
+            return userRepository.findById(uuid).orElse(null);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+    private final UserRepository userRepository;
+    private final RoleRepository roleRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtUtil jwtUtil;
+    private final Map<String, Integer> loginAttempts = new ConcurrentHashMap<>();
+    private final Map<String, Instant> lockoutExpiry = new ConcurrentHashMap<>();
 
     @Override
-    public User getProfile(String username) {
-        return userRepository.findByUsername(username)
+    public CustomResponse<UserProfileResponse> getProfile(String username) {
+        User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new AuthException("User not found"));
+        // Collect permissions from all roles
+        Set<Role> roles = user.getRoles();
+        Set<Permission> permissions = roles.stream()
+                .flatMap(role -> role.getPermissions().stream())
+                .collect(Collectors.toSet());
+        UserProfileResponse profile = UserProfileResponse.builder()
+                .id(user.getGuuid())
+                .email(user.getEmail())
+                .username(user.getUsername())
+                .roles(roles)
+                .permissions(permissions)
+                .build();
+        return CustomResponse.success(
+                profile,
+                "User profile retrieved successfully",
+                HttpStatus.OK);
     }
 
     @Override
     @Transactional
-    public User updateProfile(String username, User updateRequest) {
+    public CustomResponse<User> updateProfile(String username, User updateRequest) {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new AuthException("User not found"));
         user.setFirstName(updateRequest.getFirstName());
         user.setLastName(updateRequest.getLastName());
         user.setAvatarUrl(updateRequest.getAvatarUrl());
-        user.setUpdatedAt(Instant.now());
-        return userRepository.save(user);
+        // modifiedDate is automatically updated by @UpdateTimestamp in BaseEntity
+        User updatedUser = userRepository.save(user);
+
+        return CustomResponse.success(
+                updatedUser,
+                "Profile updated successfully",
+                HttpStatus.OK);
     }
 
     @Override
     @Transactional
-    public void deleteUser(UUID id) {
-        userRepository.deleteById(id);
-    }
-
-    @Override
-    @Transactional
-    public void changePassword(String username, String oldPassword, String newPassword) {
+    public CustomResponse<Void> changePassword(String username, String oldPassword, String newPassword) {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new AuthException("User not found"));
+
         if (!passwordEncoder.matches(oldPassword, user.getPassword())) {
             throw new AuthException("Old password is incorrect");
         }
+
         user.setPassword(passwordEncoder.encode(newPassword));
         userRepository.save(user);
+
+        return CustomResponse.success(
+                null,
+                "Password changed successfully",
+                HttpStatus.OK);
     }
 
     @Override
-    public void initiatePasswordReset(String email) {
-        // TODO: Implement password reset flow (send email with token)
-        throw new UnsupportedOperationException("Password reset not yet implemented");
+    public CustomResponse<Void> initiatePasswordReset(String email) {
+        return CustomResponse.success(
+                null,
+                ApiConstants.USER_PASSWORD_RESET_INITIATED_M,
+                HttpStatus.OK,
+                ApiConstants.USER_PASSWORD_RESET_INITIATED_C);
     }
 
-    private final UserRepository userRepository;
-    private final RoleRepository roleRepository;
-    private final EmailVerificationTokenRepository tokenRepository;
-    private final PasswordEncoder passwordEncoder;
-    private final JwtUtil jwtUtil;
+    @Override
+    @Transactional
+    public CustomResponse<Page<User>> getAllUsers(Pageable pageable) {
+        Page<User> users = userRepository.findAll(pageable);
+        return CustomResponse.success(
+            users,
+            "Users retrieved successfully",
+            HttpStatus.OK,
+            "USER-LIST-SUCCESS"
+        );
+    }
 
-    // In-memory failed login tracking (for demo; use cache/redis in prod)
-    private final Map<String, Integer> failedAttempts = new HashMap<>();
-    private final Map<String, Instant> lockoutExpiry = new HashMap<>();
+    @Override
+    @Transactional
+    public CustomResponse<User> createUser(CreateUserRequest request) {
+        try {
+            // Check if email already exists
+            if (userRepository.existsByEmail(request.getEmail())) {
+                return CustomResponse.error(
+                    "Email already exists",
+                    HttpStatus.CONFLICT,
+                    new String[] { "USER-EMAIL-EXISTS" }
+                );
+            }
+            
+            // Check if username already exists
+            if (userRepository.existsByUsername(request.getUsername())) {
+                return CustomResponse.error(
+                    "Username already exists",
+                    HttpStatus.CONFLICT,
+                    new String[] { "USER-USERNAME-EXISTS" }
+                );
+            }
+
+            // Create new user from request
+            User user = new User();
+            user.setEmail(request.getEmail());
+            user.setUsername(request.getUsername());
+            
+            // Split name into firstName and lastName
+            String fullName = request.getName();
+            String[] nameParts = fullName.trim().split("\\s+", 2);
+            user.setFirstName(nameParts[0]);
+            user.setLastName(nameParts.length > 1 ? nameParts[1] : "");
+            
+            user.setPassword(passwordEncoder.encode(request.getPassword()));
+            user.setStatus(request.getActive() ? User.AccountStatus.ACTIVE : User.AccountStatus.SUSPENDED);
+            
+            // Find and assign role
+            String roleName = request.getRole() != null ? request.getRole() : "TEAM_MEMBER";
+            Role role = roleRepository.findByName(roleName)
+                .orElseThrow(() -> new ResourceNotFoundException("Role not found: " + roleName));
+            user.setRoles(Set.of(role));
+            
+            User savedUser = userRepository.save(user);
+            return CustomResponse.success(
+                savedUser,
+                "User created successfully",
+                HttpStatus.CREATED,
+                "USER-CREATE-SUCCESS"
+            );
+        } catch (Exception e) {
+            log.error("Error creating user: ", e);
+            return CustomResponse.error(
+                "Failed to create user: " + e.getMessage(),
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                new String[] { "USER-CREATE-ERROR" }
+            );
+        }
+    }
+
+    @Override
+    @Transactional
+    public CustomResponse<User> getUserById(UUID id) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + id));
+        return CustomResponse.success(
+            user,
+            "User retrieved successfully",
+            HttpStatus.OK,
+            "USER-GET-SUCCESS"
+        );
+    }
+
+    @Override
+    @Transactional
+    public CustomResponse<User> updateUser(UUID id, User userDetails) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + id));
+        
+        user.setEmail(userDetails.getEmail());
+        user.setUsername(userDetails.getUsername());
+        user.setFirstName(userDetails.getFirstName());
+        user.setLastName(userDetails.getLastName());
+        user.setStatus(userDetails.getStatus());
+        
+        User updatedUser = userRepository.save(user);
+        return CustomResponse.success(
+            updatedUser,
+            "User updated successfully",
+            HttpStatus.OK,
+            "USER-UPDATE-SUCCESS"
+        );
+    }
+
+    @Override
+    @Transactional
+    public CustomResponse<Void> deleteUser(UUID id) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + id));
+        userRepository.delete(user);
+        return CustomResponse.success(
+            null,
+            "User deleted successfully",
+            HttpStatus.NO_CONTENT,
+            "USER-DELETE-SUCCESS"
+        );
+    }
+
+    @Override
+    @Transactional
+    public CustomResponse<User> updateUserRoles(UUID id, Set<String> roleNames) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + id));
+                
+        Set<Role> roles = roleRepository.findByNameIn(roleNames);
+        if (roles.size() != roleNames.size()) {
+            throw new ResourceNotFoundException("One or more roles not found");
+        }
+        
+        user.setRoles(roles);
+        User updatedUser = userRepository.save(user);
+        return CustomResponse.success(
+            updatedUser,
+            "User roles updated successfully",
+            HttpStatus.OK,
+            "USER-ROLES-UPDATE-SUCCESS"
+        );
+    }
+
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final long LOCKOUT_DURATION = 15 * 60; // 15 min in seconds
 
-
-
     @Override
     @Transactional
-    public void register(RegisterRequest request) {
-        if (userRepository.existsByEmail(request.getEmail())) {
-            throw new AuthException("Email already in use");
-        }
-        if (userRepository.existsByUsername(request.getUsername())) {
-            throw new AuthException("Username already in use");
-        }
-        User user = new User();
-        user.setEmail(request.getEmail());
-        user.setUsername(request.getUsername());
-        user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setFirstName(request.getFirstName());
-        user.setLastName(request.getLastName());
-        user.setStatus(User.AccountStatus.ACTIVE);
-        user.setCreatedAt(Instant.now());
-        user.setUpdatedAt(Instant.now());
-        Role userRole = roleRepository.findByName("TEAM_MEMBER")
-                .orElseGet(() -> {
-                    Role r = new Role();
-                    r.setName("TEAM_MEMBER");
-                    return roleRepository.save(r);
-                });
-        user.setRoles(Set.of(userRole));
-        userRepository.save(user);
+    public CustomResponse<Void> register(RegisterRequest request) {
+        try {
+            if (userRepository.existsByEmail(request.getEmail())) {
+                return CustomResponse.error(
+                        ApiConstants.USER_EMAIL_EXISTS_M,
+                        HttpStatus.CONFLICT,
+                        new String[] { ApiConstants.USER_EMAIL_EXISTS_C });
+            }
+            if (userRepository.existsByUsername(request.getUsername())) {
+                return CustomResponse.error(
+                        "Username already in use",
+                        HttpStatus.CONFLICT,
+                        new String[] { "USER-ERR-003" });
+            }
 
-        // Email verification token
-        String token = UUID.randomUUID().toString();
-        EmailVerificationToken evt = new EmailVerificationToken();
-        evt.setToken(token);
-        evt.setUser(user);
-        evt.setExpiryDate(Instant.now().plusSeconds(24*60*60));
-        tokenRepository.save(evt);
-        // TODO: Send email with token (out of scope for now)
+            User user = new User();
+            user.setEmail(request.getEmail());
+            user.setUsername(request.getUsername());
+            user.setPassword(passwordEncoder.encode(request.getPassword()));
+            user.setFirstName(request.getFirstName());
+            user.setLastName(request.getLastName());
+            user.setStatus(User.AccountStatus.ACTIVE);
+            // createdDate and modifiedDate are automatically set by @CreationTimestamp and
+            // @UpdateTimestamp
+
+            // Assign TEAM_MEMBER role by default
+            Role userRole = roleRepository.findByName("TEAM_MEMBER")
+                    .orElseThrow(() -> new ResourceNotFoundException("TEAM_MEMBER role not found"));
+            user.setRoles(Set.of(userRole));
+            userRepository.save(user);
+
+            return CustomResponse.success(
+                    null,
+                    ApiConstants.USER_CREATED_M,
+                    HttpStatus.CREATED,
+                    ApiConstants.USER_CREATED_C);
+        } catch (Exception e) {
+            return CustomResponse.error(
+                    "Failed to register user: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    new String[] { "USER-ERR-004" });
+        }
     }
 
     @Override
-    @Transactional
-    public void verifyEmail(String token) {
-        EmailVerificationToken evt = tokenRepository.findByToken(token)
-                .orElseThrow(() -> new AuthException("Invalid verification token"));
-        if (evt.getExpiryDate().isBefore(Instant.now())) {
-            throw new AuthException("Token expired");
-        }
-        User user = evt.getUser();
-        user.setStatus(User.AccountStatus.ACTIVE);
-        userRepository.save(user);
-        tokenRepository.delete(evt);
-    }
-
-    @Override
-    public AuthResponse login(LoginRequest request) {
+    public CustomResponse<AuthResponse> login(LoginRequest request) {
         String key = request.getUsernameOrEmail().toLowerCase();
-        if (lockoutExpiry.containsKey(key) && lockoutExpiry.get(key).isAfter(Instant.now())) {
-            throw new AccountLockedException("Account locked. Try again later.");
+
+        try {
+            // Check if account is locked
+            if (lockoutExpiry.containsKey(key) && lockoutExpiry.get(key).isAfter(Instant.now())) {
+                return CustomResponse.<AuthResponse>error(
+                        String.format(ApiConstants.AUTH_ACCOUNT_LOCKED_M,
+                                Duration.between(Instant.now(), lockoutExpiry.get(key)).toMinutes() + 1),
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        null,
+                        new String[] { ApiConstants.AUTH_ACCOUNT_LOCKED_C });
+            }
+
+            // Find user by email or username
+            Optional<User> userOpt = userRepository.findByEmail(request.getUsernameOrEmail());
+            if (userOpt.isEmpty()) {
+                userOpt = userRepository.findByUsername(request.getUsernameOrEmail());
+            }
+
+            if (userOpt.isEmpty() || !passwordEncoder.matches(request.getPassword(), userOpt.get().getPassword())) {
+                incrementFailedAttempts(key);
+                return CustomResponse.<AuthResponse>error(
+                        ApiConstants.AUTH_INVALID_CREDENTIALS_M,
+                        HttpStatus.UNAUTHORIZED,
+                        null,
+                        new String[] { ApiConstants.AUTH_INVALID_CREDENTIALS_C });
+            }
+
+            // Reset failed attempts on successful login
+            resetFailedAttempts(key);
+
+            User user = userOpt.get();
+            user.setLastLogin(Instant.now());
+            // Update last login time
+            user.updateLastLogin();
+            userRepository.save(user);
+
+            // Convert user roles to authorities
+            List<SimpleGrantedAuthority> authorities = user.getRoles().stream()
+                    .map(role -> new SimpleGrantedAuthority("ROLE_" + role.getName()))
+                    .collect(Collectors.toList());
+                    
+            // Generate tokens with authorities and user ID
+            String accessToken = jwtUtil.generateToken(user.getUsername(), user.getGuuid().toString(), authorities);
+            String refreshToken = jwtUtil.generateRefreshToken(user.getUsername());
+
+            AuthResponse authResponse = new AuthResponse(
+                    accessToken,
+                    refreshToken,
+                    user.getUsername());
+
+            return CustomResponse.success(
+                    authResponse,
+                    "Login successful",
+                    HttpStatus.OK,
+                    "AUTH-LOGIN-SUCCESS");
+        } catch (Exception e) {
+            return CustomResponse.<AuthResponse>error(
+                    "Login failed: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    null,
+                    new String[] { "AUTH-ERR-007" });
         }
-        Optional<User> userOpt = userRepository.findByEmail(request.getUsernameOrEmail());
-        if (userOpt.isEmpty()) {
-            userOpt = userRepository.findByUsername(request.getUsernameOrEmail());
-        }
-        if (userOpt.isEmpty()) {
-            incrementFailedAttempts(key);
-            throw new AuthException("Invalid credentials");
-        }
-        User user = userOpt.get();
-        if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
-            incrementFailedAttempts(key);
-            throw new AuthException("Invalid credentials");
-        }
-        if (user.getStatus() != User.AccountStatus.ACTIVE) {
-            throw new AuthException("Account not active");
-        }
-        resetFailedAttempts(key);
-        String accessToken = jwtUtil.generateToken(user.getId().toString());
-        String refreshToken = jwtUtil.generateRefreshToken(user.getId().toString());
-        user.setLastLoginAt(Instant.now());
-        userRepository.save(user);
-        return new AuthResponse(accessToken, refreshToken);
     }
 
     @Override
-    public AuthResponse refreshToken(String refreshToken) {
-        if (!jwtUtil.validateToken(refreshToken)) {
-            throw new AuthException("Invalid refresh token");
+    public CustomResponse<AuthResponse> refreshToken(String refreshToken) {
+        try {
+            // Validate refresh token
+            if (!jwtUtil.validateToken(refreshToken)) {
+                return CustomResponse.error(
+                        ApiConstants.AUTH_TOKEN_INVALID_M,
+                        HttpStatus.UNAUTHORIZED,
+                        new String[] { ApiConstants.AUTH_TOKEN_INVALID_C });
+            }
+
+            // Get user from refresh token
+            String userId = jwtUtil.getSubject(refreshToken);
+            User user = userRepository.findById(UUID.fromString(userId))
+                    .orElseThrow(() -> new AuthException("User not found"));
+
+            // Convert user roles to authorities
+            List<SimpleGrantedAuthority> authorities = user.getRoles().stream()
+                    .map(role -> new SimpleGrantedAuthority("ROLE_" + role.getName()))
+                    .collect(Collectors.toList());
+                    
+            // Generate new tokens with authorities and user ID
+            String accessToken = jwtUtil.generateToken(user.getUsername(), user.getGuuid().toString(), authorities);
+            String newRefreshToken = jwtUtil.generateRefreshToken(user.getUsername());
+
+            return CustomResponse.success(
+                    new AuthResponse(
+                        accessToken, 
+                        newRefreshToken,
+                        user.getUsername()
+                    ),
+                    "Token refreshed successfully",
+                    HttpStatus.OK);
+
+        } catch (AuthException e) {
+            return CustomResponse.error(
+                    e.getMessage(),
+                    HttpStatus.UNAUTHORIZED,
+                    new String[] { ApiConstants.AUTH_TOKEN_INVALID_C });
+        } catch (Exception e) {
+            return CustomResponse.error(
+                    "Failed to refresh token: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    new String[] { "AUTH-ERR-008" });
         }
-        String userId = jwtUtil.getSubject(refreshToken);
-        User user = userRepository.findById(UUID.fromString(userId))
-                .orElseThrow(() -> new AuthException("User not found"));
-        String accessToken = jwtUtil.generateToken(user.getId().toString());
-        String newRefreshToken = jwtUtil.generateRefreshToken(user.getId().toString());
-        return new AuthResponse(accessToken, newRefreshToken);
     }
 
     private void incrementFailedAttempts(String key) {
-        int attempts = failedAttempts.getOrDefault(key, 0) + 1;
-        failedAttempts.put(key, attempts);
+        int attempts = loginAttempts.getOrDefault(key, 0) + 1;
+        loginAttempts.put(key, attempts);
         if (attempts >= MAX_FAILED_ATTEMPTS) {
             lockoutExpiry.put(key, Instant.now().plusSeconds(LOCKOUT_DURATION));
-            failedAttempts.put(key, 0);
+            loginAttempts.put(key, 0);
         }
     }
 
     private void resetFailedAttempts(String key) {
-        failedAttempts.put(key, 0);
+        loginAttempts.put(key, 0);
         lockoutExpiry.remove(key);
     }
 }

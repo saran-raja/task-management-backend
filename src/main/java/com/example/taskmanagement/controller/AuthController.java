@@ -3,41 +3,52 @@ package com.example.taskmanagement.controller;
 import com.example.taskmanagement.request.LoginRequest;
 import com.example.taskmanagement.request.RegisterRequest;
 import com.example.taskmanagement.response.AuthResponse;
+import com.example.taskmanagement.response.CustomResponse;
 import com.example.taskmanagement.service.UserService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+@Tag(name = "Authentication", description = "Authentication endpoints")
 @RestController
 @RequestMapping("/api/auth")
+@RequiredArgsConstructor
 public class AuthController {
     private final UserService userService;
 
-    @Autowired
-    public AuthController(UserService userService) {
-        this.userService = userService;
-    }
-
+    @Operation(
+        summary = "Register a new user",
+        description = "Creates a new user account with the provided details. No email verification required.",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "User registered successfully"),
+            @ApiResponse(responseCode = "400", description = "Invalid input or username/email already exists")
+        }
+    )
     @PostMapping("/register")
-    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) {
-        userService.register(request);
-        return ResponseEntity.ok("Registration successful. Please check your email to verify your account.");
+    public ResponseEntity<CustomResponse<Void>> register(@Valid @RequestBody RegisterRequest request) {
+        CustomResponse<Void> response = userService.register(request);
+        return ResponseEntity.status(response.getStatus()).body(response);
     }
 
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
-        return ResponseEntity.ok(userService.login(request));
+    public ResponseEntity<CustomResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request) {
+        CustomResponse<AuthResponse> response = userService.login(request);
+        return ResponseEntity.status(response.getStatus()).body(response);
     }
 
+    @Operation(
+        summary = "Refresh access token",
+        description = "Refreshes the access token using a valid refresh token"
+    )
     @PostMapping("/refresh")
-    public ResponseEntity<AuthResponse> refresh(@RequestParam String refreshToken) {
-        return ResponseEntity.ok(userService.refreshToken(refreshToken));
+    public ResponseEntity<CustomResponse<AuthResponse>> refresh(@RequestParam String refreshToken) {
+        CustomResponse<AuthResponse> response = userService.refreshToken(refreshToken);
+        return ResponseEntity.status(response.getStatus()).body(response);
     }
 
-    @GetMapping("/verify")
-    public ResponseEntity<?> verifyEmail(@RequestParam String token) {
-        userService.verifyEmail(token);
-        return ResponseEntity.ok("Email verified. You can now log in.");
-    }
+
 }

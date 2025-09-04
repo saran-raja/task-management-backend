@@ -1,20 +1,22 @@
 package com.example.taskmanagement.controller;
 
 import com.example.taskmanagement.entity.TaskComment;
+import com.example.taskmanagement.response.CustomResponse;
+import com.example.taskmanagement.response.TaskCommentResponse;
+import com.example.taskmanagement.security.UserPrincipal;
 import com.example.taskmanagement.service.TaskCommentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -38,15 +40,28 @@ public class TaskCommentController {
         }
     )
     @PostMapping
-    public ResponseEntity<TaskComment> addComment(
+    public ResponseEntity<CustomResponse<TaskComment>> addComment(
             @Parameter(description = "ID of the task to comment on", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID taskId,
             
             @Parameter(description = "Comment details", required = true)
             @Valid @RequestBody TaskComment comment) {
-        String authorId = (String) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        comment.setTaskId(taskId);
-        return ResponseEntity.ok(commentService.addComment(comment, authorId));
+        try {
+            // Get the authenticated user's ID from the security context
+            Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+            if (!(principal instanceof UserPrincipal)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(CustomResponse.error("Authentication required", HttpStatus.UNAUTHORIZED));
+            }
+            
+            String authorId = ((UserPrincipal) principal).getUserId();
+            comment.setTaskId(taskId);
+            CustomResponse<TaskComment> response = commentService.addComment(comment, authorId);
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error("Failed to add comment: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR));
+        }
     }
 
     @Operation(
@@ -58,10 +73,16 @@ public class TaskCommentController {
         }
     )
     @GetMapping
-    public ResponseEntity<List<TaskComment>> list(
+    public ResponseEntity<CustomResponse<List<TaskCommentResponse>>> list(
             @Parameter(description = "ID of the task to get comments for", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID taskId) {
-        return ResponseEntity.ok(commentService.listComments(taskId));
+        try {
+            CustomResponse<List<TaskCommentResponse>> response = commentService.listComments(taskId);
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error("Failed to retrieve comments: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR));
+        }
     }
 
     @Operation(
@@ -73,14 +94,19 @@ public class TaskCommentController {
         }
     )
     @GetMapping("/{commentId}")
-    public ResponseEntity<TaskComment> get(
+    public ResponseEntity<CustomResponse<TaskComment>> get(
             @Parameter(description = "ID of the task that contains the comment", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID taskId,
             
             @Parameter(description = "ID of the comment to retrieve", required = true, example = "223e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID commentId) {
-        Optional<TaskComment> comment = commentService.getComment(commentId);
-        return comment.map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
+        try {
+            CustomResponse<TaskComment> response = commentService.getComment(commentId);
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error("Failed to retrieve comment: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR));
+        }
     }
 
     @Operation(
@@ -93,7 +119,7 @@ public class TaskCommentController {
         }
     )
     @PutMapping("/{commentId}")
-    public ResponseEntity<TaskComment> update(
+    public ResponseEntity<CustomResponse<TaskComment>> update(
             @Parameter(description = "ID of the task that contains the comment", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID taskId,
             
@@ -102,8 +128,14 @@ public class TaskCommentController {
             
             @Parameter(description = "New content for the comment", required = true, example = "Updated comment text")
             @RequestBody String content) {
-        String authorId = (String) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        return ResponseEntity.ok(commentService.updateComment(commentId, content, authorId));
+        try {
+            String authorId = (String) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+            CustomResponse<TaskComment> response = commentService.updateComment(commentId, content, authorId);
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error("Failed to update comment: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR));
+        }
     }
 
     @Operation(
@@ -116,14 +148,19 @@ public class TaskCommentController {
         }
     )
     @DeleteMapping("/{commentId}")
-    public ResponseEntity<Void> delete(
+    public ResponseEntity<CustomResponse<Void>> delete(
             @Parameter(description = "ID of the task that contains the comment", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID taskId,
             
             @Parameter(description = "ID of the comment to delete", required = true, example = "223e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID commentId) {
-        String authorId = (String) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        commentService.deleteComment(commentId, authorId);
-        return ResponseEntity.noContent().build();
+        try {
+            String authorId = (String) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+            CustomResponse<Void> response = commentService.deleteComment(commentId, authorId);
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error("Failed to delete comment: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR));
+        }
     }
 }

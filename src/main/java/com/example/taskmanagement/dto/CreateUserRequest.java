@@ -1,0 +1,31 @@
+package com.example.taskmanagement.dto;
+
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import lombok.Data;
+
+@Data
+public class CreateUserRequest {
+    @NotBlank(message = "Username is required")
+    @Size(min = 3, max = 50, message = "Username must be between 3 and 50 characters")
+    private String username;
+    
+    @NotBlank(message = "Email is required")
+    @Email(message = "Email should be valid")
+    private String email;
+    
+    @NotBlank(message = "Name is required")
+    private String name; // Frontend sends 'name', we'll split it into firstName/lastName
+    
+    private String firstName;
+    private String lastName;
+    
+    @NotBlank(message = "Password is required")
+    @Size(min = 6, message = "Password must be at least 6 characters")
+    private String password;
+    
+    private String role = "TEAM_MEMBER"; // Default role
+    
+    private Boolean active = true; // Default to active
+}

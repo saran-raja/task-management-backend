@@ -1,21 +1,26 @@
 package com.example.taskmanagement.controller;
 
 import com.example.taskmanagement.entity.Team;
+import com.example.taskmanagement.mapper.TeamMapper;
+import com.example.taskmanagement.response.CustomResponse;
+import com.example.taskmanagement.response.TeamResponse;
+import com.example.taskmanagement.response.UserResponse;
 import com.example.taskmanagement.service.TeamService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
-import java.util.Set;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -29,6 +34,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class TeamController {
     private final TeamService teamService;
+    private final TeamMapper teamMapper;
 
     @Operation(
         summary = "Create a new team",
@@ -39,10 +45,11 @@ public class TeamController {
         }
     )
     @PostMapping
-    public ResponseEntity<Team> create(
+    public ResponseEntity<CustomResponse<Team>> create(
             @Parameter(description = "Team details", required = true)
             @Valid @RequestBody Team team) {
-        return ResponseEntity.ok(teamService.createTeam(team));
+        CustomResponse<Team> response = teamService.createTeam(team);
+        return ResponseEntity.status(response.getStatus()).body(response);
     }
 
     @Operation(
@@ -53,7 +60,7 @@ public class TeamController {
         }
     )
     @GetMapping
-    public ResponseEntity<Page<Team>> list(
+    public ResponseEntity<CustomResponse<Page<TeamResponse>>> list(
             @Parameter(description = "Page number (0-based)", example = "0")
             @RequestParam(value = "page", defaultValue = "0") int page,
             
@@ -64,7 +71,8 @@ public class TeamController {
             @RequestParam(value = "filter", required = false) String filter
     ) {
         Pageable pageable = PageRequest.of(page, size);
-        return ResponseEntity.ok(teamService.listTeams(filter, pageable));
+        CustomResponse<Page<TeamResponse>> response = teamService.listTeams(filter, pageable);
+        return ResponseEntity.status(response.getStatus()).body(response);
     }
 
     @Operation(
@@ -75,13 +83,26 @@ public class TeamController {
             @ApiResponse(responseCode = "404", description = "Team not found")
         }
     )
+    @PreAuthorize("hasAuthority('TEAM_VIEW_DETAIL') or hasAuthority('ROLE_ADMIN')")
     @GetMapping("/{id}")
-    public ResponseEntity<Team> get(
+    public ResponseEntity<CustomResponse<TeamResponse>> get(
             @Parameter(description = "Team ID", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID id) {
-        return teamService.getTeam(id)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+        CustomResponse<Team> teamResponse = teamService.getTeam(id);
+        if (teamResponse.isSuccess()) {
+            TeamResponse mappedResponse = teamMapper.toResponse(teamResponse.getData());
+            return ResponseEntity.status(teamResponse.getStatus())
+                .body(CustomResponse.success(
+                    mappedResponse,
+                    teamResponse.getMessage(),
+                    HttpStatus.OK
+                ));
+        }
+        return ResponseEntity.status(teamResponse.getStatus())
+            .body(CustomResponse.error(
+                teamResponse.getMessage(),
+                HttpStatus.NOT_FOUND
+            ));
     }
 
     @Operation(
@@ -93,13 +114,14 @@ public class TeamController {
         }
     )
     @PutMapping("/{id}")
-    public ResponseEntity<Team> update(
+    public ResponseEntity<CustomResponse<Team>> update(
             @Parameter(description = "Team ID", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID id,
             
             @Parameter(description = "Updated team details", required = true)
             @Valid @RequestBody Team team) {
-        return ResponseEntity.ok(teamService.updateTeam(id, team));
+        CustomResponse<Team> response = teamService.updateTeam(id, team);
+        return ResponseEntity.status(response.getStatus()).body(response);
     }
 
     @Operation(
@@ -111,11 +133,11 @@ public class TeamController {
         }
     )
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(
+    public ResponseEntity<CustomResponse<Void>> delete(
             @Parameter(description = "Team ID", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID id) {
-        teamService.deleteTeam(id);
-        return ResponseEntity.noContent().build();
+        CustomResponse<Void> response = teamService.deleteTeam(id);
+        return ResponseEntity.status(response.getStatus()).body(response);
     }
 
     @Operation(
@@ -127,14 +149,14 @@ public class TeamController {
         }
     )
     @PostMapping("/{id}/members/{userId}")
-    public ResponseEntity<Void> addMember(
+    public ResponseEntity<CustomResponse<Team>> addMember(
             @Parameter(description = "Team ID", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID id,
             
             @Parameter(description = "User ID to add to the team", required = true, example = "223e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID userId) {
-        teamService.addMember(id, userId);
-        return ResponseEntity.ok().build();
+        CustomResponse<Team> response = teamService.addMember(id, userId);
+        return ResponseEntity.status(response.getStatus()).body(response);
     }
 
     @Operation(
@@ -146,14 +168,14 @@ public class TeamController {
         }
     )
     @DeleteMapping("/{id}/members/{userId}")
-    public ResponseEntity<Void> removeMember(
+    public ResponseEntity<CustomResponse<Team>> removeMember(
             @Parameter(description = "Team ID", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID id,
             
             @Parameter(description = "User ID to remove from the team", required = true, example = "223e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID userId) {
-        teamService.removeMember(id, userId);
-        return ResponseEntity.noContent().build();
+        CustomResponse<Team> response = teamService.removeMember(id, userId);
+        return ResponseEntity.status(response.getStatus()).body(response);
     }
 
     @Operation(
@@ -165,9 +187,50 @@ public class TeamController {
         }
     )
     @GetMapping("/{id}/members")
-    public ResponseEntity<Set<UUID>> listMembers(
+    public ResponseEntity<CustomResponse<List<UserResponse>>> listMembers(
             @Parameter(description = "Team ID", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID id) {
-        return ResponseEntity.ok(teamService.listMembers(id));
+        CustomResponse<List<UserResponse>> response = teamService.listMembers(id);
+        return ResponseEntity.status(response.getStatus()).body(response);
+    }
+
+    @Operation(
+        summary = "Get team projects",
+        description = "Retrieves all projects associated with the specified team.",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Successfully retrieved team projects"),
+            @ApiResponse(responseCode = "404", description = "Team not found")
+        }
+    )
+    @GetMapping("/{id}/projects")
+    public ResponseEntity<CustomResponse<Object>> getTeamProjects(
+            @Parameter(description = "Team ID", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
+            @PathVariable UUID id) {
+        // For now, return empty list as placeholder
+        return ResponseEntity.ok(CustomResponse.success(
+            java.util.Collections.emptyList(),
+            "Team projects retrieved successfully",
+            org.springframework.http.HttpStatus.OK
+        ));
+    }
+
+    @Operation(
+        summary = "Get team activity",
+        description = "Retrieves activity log for the specified team.",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Successfully retrieved team activity"),
+            @ApiResponse(responseCode = "404", description = "Team not found")
+        }
+    )
+    @GetMapping("/{id}/activity")
+    public ResponseEntity<CustomResponse<Object>> getTeamActivity(
+            @Parameter(description = "Team ID", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
+            @PathVariable UUID id) {
+        // For now, return empty list as placeholder
+        return ResponseEntity.ok(CustomResponse.success(
+            java.util.Collections.emptyList(),
+            "Team activity retrieved successfully",
+            org.springframework.http.HttpStatus.OK
+        ));
     }
 }

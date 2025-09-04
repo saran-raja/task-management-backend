@@ -1,19 +1,20 @@
 package com.example.taskmanagement.controller;
 
 import com.example.taskmanagement.entity.Notification;
+import com.example.taskmanagement.response.CustomResponse;
+import com.example.taskmanagement.security.UserPrincipal;
 import com.example.taskmanagement.service.NotificationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -35,10 +36,25 @@ public class NotificationController {
         }
     )
     @GetMapping
-    public ResponseEntity<List<Notification>> list() {
-        String userId = (String) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        List<Notification> notifications = notificationService.getNotifications(UUID.fromString(userId));
-        return ResponseEntity.ok(notifications);
+    public ResponseEntity<CustomResponse<List<Notification>>> list() {
+        try {
+            Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+            if (!(principal instanceof UserPrincipal)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(CustomResponse.error("Authentication required", HttpStatus.UNAUTHORIZED));
+            }
+            
+            String userId = ((UserPrincipal) principal).getUserId();
+            CustomResponse<List<Notification>> response = notificationService.getNotifications(UUID.fromString(userId));
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error(
+                    "Failed to retrieve notifications: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    new String[]{"NOTIF-ERR-011"}
+                ));
+        }
     }
 
     @Operation(
@@ -51,11 +67,20 @@ public class NotificationController {
         }
     )
     @GetMapping("/{id}")
-    public ResponseEntity<Notification> get(
+    public ResponseEntity<CustomResponse<Notification>> get(
             @Parameter(description = "ID of the notification to retrieve", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID id) {
-        Optional<Notification> notification = notificationService.getNotification(id);
-        return notification.map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
+        try {
+            CustomResponse<Notification> response = notificationService.getNotification(id);
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error(
+                    "Failed to retrieve notification: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    new String[]{"NOTIF-ERR-012"}
+                ));
+        }
     }
 
     @Operation(
@@ -67,10 +92,20 @@ public class NotificationController {
         }
     )
     @PostMapping
-    public ResponseEntity<Notification> create(
+    public ResponseEntity<CustomResponse<Notification>> create(
             @Parameter(description = "Notification details", required = true)
             @RequestBody Notification notification) {
-        return ResponseEntity.ok(notificationService.createNotification(notification));
+        try {
+            CustomResponse<Notification> response = notificationService.createNotification(notification);
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error(
+                    "Failed to create notification: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    new String[]{"NOTIF-ERR-013"}
+                ));
+        }
     }
 
     @Operation(
@@ -83,12 +118,27 @@ public class NotificationController {
         }
     )
     @PostMapping("/{id}/read")
-    public ResponseEntity<Notification> markAsRead(
+    public ResponseEntity<CustomResponse<Notification>> markAsRead(
             @Parameter(description = "ID of the notification to mark as read", required = true, example = "123e4567-e89b-12d3-a456-426614174000")
             @PathVariable UUID id) {
-        String userId = (String) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        Notification notification = notificationService.markAsRead(id, UUID.fromString(userId));
-        return ResponseEntity.ok(notification);
+        try {
+            Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+            if (!(principal instanceof UserPrincipal)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(CustomResponse.error("Authentication required", HttpStatus.UNAUTHORIZED));
+            }
+            
+            String userId = ((UserPrincipal) principal).getUserId();
+            CustomResponse<Notification> response = notificationService.markAsRead(id, UUID.fromString(userId));
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error(
+                    "Failed to mark notification as read: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    new String[]{"NOTIF-ERR-014"}
+                ));
+        }
     }
 
     @Operation(
@@ -99,10 +149,25 @@ public class NotificationController {
         }
     )
     @GetMapping("/preferences")
-    public ResponseEntity<String> getPreferences() {
-        String userId = (String) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        String prefs = notificationService.getPreferences(UUID.fromString(userId));
-        return ResponseEntity.ok(prefs);
+    public ResponseEntity<CustomResponse<String>> getPreferences() {
+        try {
+            Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+            if (!(principal instanceof UserPrincipal)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(CustomResponse.error("Authentication required", HttpStatus.UNAUTHORIZED));
+            }
+            
+            String userId = ((UserPrincipal) principal).getUserId();
+            CustomResponse<String> response = notificationService.getPreferences(UUID.fromString(userId));
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error(
+                    "Failed to retrieve notification preferences: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    new String[]{"PREF-ERR-006"}
+                ));
+        }
     }
 
     @Operation(
@@ -112,12 +177,147 @@ public class NotificationController {
             @ApiResponse(responseCode = "200", description = "Successfully updated notification preferences")
         }
     )
-    @PutMapping("/preferences")
-    public ResponseEntity<String> updatePreferences(
-            @Parameter(description = "JSON string containing notification preferences", required = true, example = "{\"email\": true, \"push\": false}")
-            @RequestBody String preferences) {
-        String userId = (String) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        notificationService.setPreferences(UUID.fromString(userId), preferences);
-        return ResponseEntity.ok().build();
+    @PostMapping("/preferences")
+    public ResponseEntity<CustomResponse<Void>> setPreferences(@RequestBody String preferences) {
+        try {
+            Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+            if (!(principal instanceof UserPrincipal)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(CustomResponse.error("Authentication required", HttpStatus.UNAUTHORIZED));
+            }
+            
+            String userId = ((UserPrincipal) principal).getUserId();
+            CustomResponse<Void> response = notificationService.setPreferences(UUID.fromString(userId), preferences);
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error(
+                    "Failed to update notification preferences: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    new String[]{"PREF-ERR-007"}
+                ));
+        }
+    }
+
+    @Operation(
+        summary = "Mark all notifications as read",
+        description = "Marks all notifications as read for the current user.",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Successfully marked all notifications as read")
+        }
+    )
+    @PostMapping("/mark-all-read")
+    public ResponseEntity<CustomResponse<Void>> markAllAsRead() {
+        try {
+            Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+            if (!(principal instanceof UserPrincipal)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(CustomResponse.error("Authentication required", HttpStatus.UNAUTHORIZED));
+            }
+            
+            String userId = ((UserPrincipal) principal).getUserId();
+            CustomResponse<Void> response = notificationService.markAllAsRead(UUID.fromString(userId));
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error(
+                    "Failed to mark all notifications as read: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    new String[]{"NOTIF-ERR-024"}
+                ));
+        }
+    }
+
+    @Operation(
+        summary = "Get unread notification count",
+        description = "Retrieves the count of unread notifications for the current user.",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Successfully retrieved unread count")
+        }
+    )
+    @GetMapping("/unread/count")
+    public ResponseEntity<CustomResponse<Integer>> getUnreadCount() {
+        try {
+            Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+            if (!(principal instanceof UserPrincipal)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(CustomResponse.error("Authentication required", HttpStatus.UNAUTHORIZED));
+            }
+            
+            String userId = ((UserPrincipal) principal).getUserId();
+            CustomResponse<Integer> response = notificationService.getUnreadCount(UUID.fromString(userId));
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error(
+                    "Failed to retrieve unread count: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    new String[]{"NOTIF-ERR-025"}
+                ));
+        }
+    }
+
+    @Operation(
+        summary = "Delete a notification",
+        description = "Deletes a specific notification for the current user.",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Successfully deleted notification"),
+            @ApiResponse(responseCode = "403", description = "Not authorized to delete this notification"),
+            @ApiResponse(responseCode = "404", description = "Notification not found")
+        }
+    )
+    @DeleteMapping("/{id}")
+    public ResponseEntity<CustomResponse<Void>> deleteNotification(
+            @Parameter(description = "ID of the notification to delete", required = true)
+            @PathVariable UUID id) {
+        try {
+            Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+            if (!(principal instanceof UserPrincipal)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(CustomResponse.error("Authentication required", HttpStatus.UNAUTHORIZED));
+            }
+            
+            String userId = ((UserPrincipal) principal).getUserId();
+            CustomResponse<Void> response = notificationService.deleteNotification(id, UUID.fromString(userId));
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error(
+                    "Failed to delete notification: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    new String[]{"NOTIF-ERR-026"}
+                ));
+        }
+    }
+
+    @Operation(
+        summary = "Delete all notifications",
+        description = "Deletes all notifications for the current user. Optionally delete only read notifications.",
+        responses = {
+            @ApiResponse(responseCode = "200", description = "Successfully deleted notifications")
+        }
+    )
+    @DeleteMapping
+    public ResponseEntity<CustomResponse<Void>> deleteAllNotifications(
+            @Parameter(description = "If true, only delete read notifications")
+            @RequestParam(defaultValue = "false") boolean readOnly) {
+        try {
+            Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+            if (!(principal instanceof UserPrincipal)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(CustomResponse.error("Authentication required", HttpStatus.UNAUTHORIZED));
+            }
+            
+            String userId = ((UserPrincipal) principal).getUserId();
+            CustomResponse<Void> response = notificationService.deleteAllNotifications(UUID.fromString(userId), readOnly);
+            return ResponseEntity.status(response.getStatus()).body(response);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(CustomResponse.error(
+                    "Failed to delete notifications: " + e.getMessage(),
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    new String[]{"NOTIF-ERR-027"}
+                ));
+        }
     }
 }

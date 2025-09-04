@@ -26,4 +26,7 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
     // Full-text search on title and description (simple LIKE for now)
     @org.springframework.data.jpa.repository.Query("SELECT t FROM Task t WHERE LOWER(t.title) LIKE LOWER(CONCAT('%', :q, '%')) OR LOWER(t.description) LIKE LOWER(CONCAT('%', :q, '%'))")
     org.springframework.data.domain.Page<Task> searchByText(@org.springframework.data.repository.query.Param("q") String query, org.springframework.data.domain.Pageable pageable);
+    
+    // Find template tasks
+    org.springframework.data.domain.Page<Task> findByIsTemplateTrue(org.springframework.data.domain.Pageable pageable);
 }

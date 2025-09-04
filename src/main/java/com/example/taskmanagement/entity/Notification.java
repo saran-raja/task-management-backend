@@ -22,6 +22,25 @@ public class Notification {
     @Column(nullable = false)
     private String message;
 
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    private NotificationType type = NotificationType.SYSTEM;
+
+    private UUID relatedEntityId;
+
+    @Enumerated(EnumType.STRING)
+    private RelatedEntityType relatedEntityType;
+
+    @Builder.Default
     private boolean read = false;
+    
     private Instant createdAt;
+
+    public enum NotificationType {
+        TASK, PROJECT, TEAM, SYSTEM, REMINDER
+    }
+
+    public enum RelatedEntityType {
+        TASK, PROJECT, TEAM, USER
+    }
 }
